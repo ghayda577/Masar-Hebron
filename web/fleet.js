@@ -21,6 +21,7 @@ const glyph={
 const ic=k=>'<svg aria-hidden="true" class="ic" viewBox="0 0 24 24">'+glyph[k]+'</svg>';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pages={'/':['نظرة عامة','خريطة الأسطول والمهام الجارية في وسط الخليل.','grid'],'/fleet':['المركبات والمهام','اختر مركبة لفتح مسارها وإدارة محطاتها.','truck'],'/dispatch':['تخطيط الرحلة','راجع المسار المقترح ومحطات الخدمة وزمن الوصول.','route'],'/roads':['حالة الطرق','تابع نقاط الفحص التجريبية وحدّث الازدحام الحالي والمتوقّع.','roads'],'/inbox':['وارد القطاعات','رسائل التوجيه التي استلمتها القطاعات في النظام المحلي.','inbox']};
+pages['/agents']=['وكلاء النقل','توقّع الازدحام وسجل الرسائل في وقت المحاكاة.','layers'];
 const path=location.pathname==='/'?'/':location.pathname.replace(/\/$/,'');
 const page=pages[path]||pages['/'];
 const $=id=>document.getElementById(id);
@@ -85,7 +86,7 @@ function card(j) {
 }
 function listRow(j){return '<a class="routeRow" href="'+href(j)+'"><span class="row">'+iconbox(j)+'<span><b>'+j.title+'</b><small>'+j.name+' · '+j.vehicle+'</small></span></span><span>'+(j.best?mins(j.best.seconds):badge(j.status))+'</span></a>';}
 function metric(icon,label,count,color){return '<div class="metric">'+iconbox({icon,color})+'<div><b>'+n(count)+'</b><small>'+label+'</small></div></div>';}
-function mapPanel(title,detail){return '<section class="panel"><div class="panelhead"><h2>'+title+'</h2>'+btn('fit','احتواء الخريطة','fit')+'</div><div id="map" class="map"></div><div id="tilemsg" class="maptext"></div><div class="legend">'+(detail?'<span><i></i> المسار المقترح</span><span>خط متقطّع · بديل سالك</span>':'<span>'+ic('truck')+' مركبات القطاعات</span>')+'<span>'+ic('roads')+' نقاط الفحص</span></div></section>';}
+function mapPanel(title,detail){return '<section class="panel"><div class="panelhead"><h2>'+title+'</h2>'+btn('fit','احتواء الخريطة','fit')+'</div><div class="forecastControls">'+clockControls()+'<label><input type="checkbox" id="forecastLayer" '+(showForecast?'checked':'')+'> توقّع الشوارع بعد ٣٠ دقيقة</label><span class="forecastKey"><b>أحمر · شديد</b> / <b>برتقالي · متوسط</b> / أزرق رمادي · خفيف</span><small>اضغط على مقطع ملوّن لعرض سبب التوقّع.</small></div><div id="map" class="map"></div><div id="tilemsg" class="maptext"></div><div class="legend">'+(detail?'<span><i></i> المسار المقترح</span><span>خط متقطّع · بديل سالك</span>':'<span>'+ic('truck')+' مركبات القطاعات</span>')+'<span>'+ic('roads')+' نقاط الفحص</span></div></section>';}
 let focusSector='all',stopMarkers=[];
 function dashboard() {
  const options={all:'جميع المسارات',...Object.fromEntries(data.jobs.map(j=>[j.sector,j.name]))};
@@ -114,6 +115,30 @@ function dispatch(){
  const buttons=j.playback?'<p class="muted" role="status">'+esc(j.playback.notice)+' · سرعة العرض ×١٢</p><b id="motionLabel">'+(best?'المركبة على الطريق':'متوقفة')+'</b>'+(best?btn('closeRoad','إغلاق طريق على المسار','roads'):''): (j.status==='ready'?btn('start','تشغيل الجولة','route',true):'')+btn('move','تحديد موقع المركبة','pin')+(j.sector==='healthcare'?'':btn('add','إضافة محطة','plus')+(j.status==='ready'?btn('arrive','تأكيد الوصول','check'):''))+(j.status==='done'?btn('reset','جولة جديدة','route'):'');
  return select+'<div id="hint" class="hint"></div><div class="grid planner">'+mapPanel(j.title,true)+'<section class="panel"><div class="panelhead"><span class="row">'+iconbox(j)+'<b>'+j.vehicle_type+' · <bdi>'+j.vehicle+'</bdi></b></span>'+badge(j.status)+'</div><div class="bodypad">'+numbers+compare+'<h2>تتابع المحطات</h2>'+visitList(j)+(j.finished.length?'<p class="muted">تمت زيارة '+j.finished.map(esc).join('، ')+'</p>':'')+hospital+'<div class="buttons">'+buttons+'</div></div></section></div>';
 }
+function clockControls(){
+ const a=data.agents;
+ const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+ const times=Array.from({length:48},(_,i)=>String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00'));
+ return '<div class="buttons"><label>يوم المحاكاة <select id="simDay">'+opt(days,String(a.clock.day))+'</select></label><label>الوقت في الخليل <select id="simTime">'+opt(times,String(a.clock.slot))+'</select></label>'+btn('forecastRun','تطبيق الوقت وحساب التوقّع','clock',true)+'</div>';
+}
+function agentView(){
+ const a=data.agents, selectors=clockControls();
+ const groups={school:'محيط المدارس',work:'مناطق العمل',mixed:'منطقة مدارس وأعمال',market:'محيط الأسواق'};
+ const cards=Object.entries(groups).map(([id,name])=>{
+  const values=Object.values(a.forecast).filter(f=>f.zone===id);
+  if(!values.length)return '';
+  const pct=Math.round(values.reduce((s,v)=>s+v.percent,0)/values.length);
+  return '<div class="sectorcard"><h2>'+name+'</h2><b>'+n(pct)+'٪ إشغال متوقّع</b><progress value="'+pct+'" max="100"></progress><small>'+n(values.length)+' مقاطع · توقّع النصف ساعة القادمة</small></div>';
+ }).join('');
+ const names={T1:'مراقبة الحركة',T2:'مراجعة حالة الطرق',T3:'توقّع الازدحام',T4:'حساب المسار',T5:'تنسيق النقل'};
+ const details=Object.entries(a.forecast).map(([road,v])=>{
+  const obs=a.observed[road];const label=a.streets[road].name;
+  return '<tr><td>'+esc(label)+'</td><td>'+groups[v.zone]+'</td><td>'+(obs.missing?'قراءة مفقودة':n(obs.percent)+'٪')+'</td><td>'+n(v.percent)+'٪ · '+traffic[v.forecast]+'</td></tr>';
+ }).join('');
+ const sensors='<details class="panel section"><summary class="bodypad">قراءات T1 وتوقّعات T3 حسب المقطع</summary><div class="scroll"><table><thead><tr><th>المقطع</th><th>المنطقة</th><th>الرصد التجريبي الحالي</th><th>التوقع بعد ٣٠ دقيقة</th></tr></thead><tbody>'+details+'</tbody></table></div></details>';
+ const rows=a.trace.map(msg=>'<tr><td>'+esc(names[msg.sender]||msg.sender)+'</td><td>'+esc(names[msg.receiver]||msg.receiver)+'</td><td><bdi>'+esc(msg.type)+'</bdi></td></tr>').join('');
+ return '<section class="panel bodypad"><h2>وقت المحاكاة</h2>'+selectors+'<p>يستخدم التوقّع سجل إشغال تجريبي لأربعة أسابيع وقراءة الحركة المتاحة.</p></section><div class="cards section">'+cards+'</div>'+sensors+'<section class="panel section"><div class="panelhead"><h2>رسائل هذه الدورة</h2></div><div class="scroll"><table><thead><tr><th>المرسل</th><th>المستلم</th><th>الرسالة</th></tr></thead><tbody>'+rows+'</tbody></table></div></section>';
+}
 function roads(){
  const reports=data.reports.map(r=>{
   const forecast=r.forecast_expired?'انتهت صلاحية التوقّع':traffic[r.forecast];
@@ -121,15 +146,49 @@ function roads(){
  }).join('');
  return '<div class="grid">'+mapPanel('خريطة حالة الطرق',false)+'<section class="panel"><div class="panelhead"><h2>بلاغات نقاط الفحص</h2></div><div class="bodypad">'+reports+'</div></section></div>';
 }
-function inbox(){const rows=data.messages.filter(m=>filter==='all'||m.sector===filter);return '<div class="toolrow"><label for="filter">القطاع المستلم</label><select id="filter">'+opt({all:'جميع القطاعات',...Object.fromEntries(data.jobs.map(j=>[j.sector,j.name]))},filter)+'</select></div><section class="panel scroll"><table><thead><tr><th>القطاع</th><th>المهمة</th><th>المركبة</th><th>الحالة</th><th>زمن الوصول</th><th>سبب التحديث</th><th>وقت الرسالة</th><th>الإصدار</th></tr></thead><tbody>'+rows.map(m=>'<tr><td>'+m.name+'</td><td><a href="/dispatch?sector='+m.sector+'">'+m.title+'</a></td><td dir="ltr">'+m.vehicle+'</td><td>'+badge(m.status)+'</td><td>'+(m.eta==null?'—':mins(m.eta))+'</td><td>'+esc(m.reason||'تحديث الخطة')+'</td><td>'+when(m.updated)+'</td><td>'+m.version+'</td></tr>').join('')+'</tbody></table></section>';}
+function inbox(){const rows=data.messages.filter(m=>filter==='all'||m.sector===filter);return '<div class="toolrow"><label for="filter">القطاع المستلم</label><select id="filter">'+opt({all:'جميع القطاعات',...Object.fromEntries(data.jobs.map(j=>[j.sector,j.name]))},filter)+'</select></div><section class="panel scroll"><table><thead><tr><th>القطاع</th><th>المهمة</th><th>المركبة</th><th>الحالة</th><th>زمن الوصول</th><th>سبب التحديث</th><th>وقت الرسالة</th><th>الإصدار</th></tr></thead><tbody>'+rows.map(m=>'<tr><td>'+m.name+'</td><td><a href="/dispatch?sector='+m.sector+'">'+m.title+'</a></td><td dir="ltr">'+m.vehicle+'</td><td>'+badge(m.status)+'</td><td>'+(m.eta==null?'—':mins(m.eta))+'</td><td>'+esc(m.reason||'تحديث الخطة')+(m.forecast_time?'<small class="receiptForecast">توقّع '+esc(m.forecast_time.slice(11,16))+' · '+esc((m.forecast_roads||[]).filter(r=>r.level!=='clear').map(r=>r.name+' ('+traffic[r.level]+')').join('، ')||'لا مقاطع بتوقّع ازدحام على المسار')+'</small>':'')+'</td><td>'+when(m.updated)+'</td><td>'+m.version+'</td></tr>').join('')+'</tbody></table></section>';}
 function marker(pt,html,color,title,click){
  const content=document.createElement('span');content.textContent=title;
  const m=L.marker(pt,{title,icon:L.divIcon({className:'pin',html:'<span style="background:'+color+';width:100%;height:100%;border-radius:8px;display:grid;place-items:center">'+html+'</span>',iconSize:[30,30],iconAnchor:[15,15]})}).addTo(over).bindTooltip(content);
  if(click)m.on('click',click);return m;
 }
+let showForecast=true;
+function drawForecast(){
+ const a=data.agents, layer=L.featureGroup();
+ map.createPane('forecastStreets').style.zIndex=390;
+ const colors={heavy:'#bb2949',busy:'#dc8520',clear:'#7795a7'};
+ for(const [road,v] of Object.entries(a.forecast)){
+  const street=a.streets[road], obs=a.observed[road];
+  L.polyline(street.lines,{pane:'forecastStreets',color:colors[v.forecast],weight:4,opacity:v.forecast==='clear'?.48:.84,interactive:false}).addTo(layer);
+  const line=L.polyline(street.lines,{pane:'forecastStreets',weight:12,opacity:0,bubblingMouseEvents:false}).addTo(layer);
+  const content=document.createElement('div');
+  content.dir='rtl';
+  for(const [tag,value] of [
+   ['strong',street.name+' · ازدحام '+traffic[v.forecast]],
+   ['p','الرصد '+a.timestamp.slice(11,16)+' · '+(obs.missing?'القراءة مفقودة':n(obs.percent)+'٪ إشغال')],
+   ['p','التوقّع '+v.valid_until.slice(11,16)+' · '+n(v.percent)+'٪ إشغال'],
+   ['p',v.reason],['small','المصدر · سجل تجريبي لأربعة أسابيع']]){
+    const el=document.createElement(tag);el.textContent=value;content.append(el);
+  }
+  line.bindTooltip(esc(street.name)+' · '+traffic[v.forecast]).bindPopup(content);
+  line.on('click',e=>{
+   if(mode||path==='/'&&focusSector!=='all'&&document.getElementById('placeOnClick')?.checked){
+    line.closePopup();
+    map.fire('click',{latlng:e.latlng});
+   }
+  });
+ }
+ if(showForecast)layer.addTo(map);
+ $('forecastLayer').onchange=e=>{
+  showForecast=e.target.checked;
+  if(showForecast)layer.addTo(map);else layer.remove();
+ };
+ return layer;
+}
 function setupMap(){
  map=L.map('map',{scrollWheelZoom:false});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).on('tileerror',()=>{$('tilemsg').textContent='تعذّر تحميل جزء من خلفية الخريطة.';}).addTo(map);
  over=L.featureGroup().addTo(map);
+ const predictions=drawForecast();
  const detail=path==='/dispatch',focused=detail||path==='/'&&focusSector!=='all';
  const j=detail?getJob():data.jobs.find(job=>job.sector===focusSector);
  let tripBounds;
@@ -141,10 +200,10 @@ function setupMap(){
   const alternatives=j.alternatives||[];
   alternatives.forEach((r,i)=>{
    tripBounds.extend(L.latLngBounds(r.coordinates));
-   L.polyline(r.coordinates,{color:colors[i],weight:6,dashArray:i?'2 7':'8 7'}).addTo(over).bindTooltip('البديل '+n(i+1));
+   L.polyline(r.coordinates,{interactive:false,color:colors[i],weight:6,dashArray:i?'2 7':'8 7'}).addTo(over).bindTooltip('البديل '+n(i+1));
   });
   for(const [r,style] of [[proposed,{color:'white',weight:7}],[proposed,{color:'#007c50',weight:4}]]){
-   if(r?.coordinates.length>1)L.polyline(r.coordinates,style).addTo(over);
+   if(r?.coordinates.length>1)L.polyline(r.coordinates,{...style,interactive:false}).addTo(over);
   }
   stopMarkers=stops.map((s,i)=>{
    const pin=marker(s.point,n(i+1),j.color,s.name);
@@ -176,13 +235,16 @@ function setupMap(){
    clear.onclick=()=>write('/api/fleet/clear',{sector:j.sector});info.append(clear);
   }
   if(!detail&&!j.playback){
-   const hint=document.createElement('small');hint.textContent='اضغط على شارع لتحديد موقع المركبة وإعادة حساب مسارها.';info.append(hint);
-   map.on('click',e=>write('/api/fleet/move',{sector:j.sector,point:[e.latlng.lat,e.latlng.lng]}));
+   const label=document.createElement('label'),place=document.createElement('input');
+   place.type='checkbox';place.id='placeOnClick';place.checked=true;
+   label.append(place,' تحديد موقع المركبة بالنقر على الشارع وحساب المسارات');
+   info.prepend(label);
+   map.on('click',e=>{if(place.checked)write('/api/fleet/move',{sector:j.sector,point:[e.latlng.lat,e.latlng.lng]});});
   }
   $('map').after(info);
  } else if(path==='/'){
   for(const trip of data.jobs.filter(v=>focusSector==='all'||v.sector===focusSector)){
-   if(trip.best?.coordinates.length>1)L.polyline(trip.best.coordinates,{color:trip.color,weight:focusSector==='all'?4:6,opacity:.85}).addTo(over).bindTooltip(trip.title);
+   if(trip.best?.coordinates.length>1)L.polyline(trip.best.coordinates,{interactive:false,color:trip.color,weight:focusSector==='all'?4:6,opacity:.85}).addTo(over).bindTooltip(trip.title);
   }
  }
  data.reports.forEach(r=>marker(r.point,ic('roads'),{open:'#387954',closed:'#b7493e',slow:'#ad782a'}[r.state],r.name+' · '+states[r.state],()=>edit(r)));
@@ -191,7 +253,7 @@ function setupMap(){
   if(v.playback)vehicles.push({job:v,marker:pin});
  });
  animate();
- const fit=()=>map.fitBounds(tripBounds||over.getBounds(),{padding:[40,40],maxZoom:17});fit();$('fit').onclick=fit;
+ const fit=()=>map.fitBounds(tripBounds||over.getBounds().extend(predictions.getBounds()),{padding:[40,40],maxZoom:17});fit();$('fit').onclick=fit;
  if(detail)map.on('click',e=>{if(mode)write('/api/fleet/'+mode,{sector:j.sector,name:field,point:[e.latlng.lat,e.latlng.lng]});});
 }
 function setMode(next,name=''){
@@ -201,13 +263,13 @@ function setMode(next,name=''){
 }
 function edit(r){
  roadId=r.id;dialogMode='report';$('dialogTitle').textContent=r.name;
- $('inputs').innerHTML=[['state','حالة الطريق',{open:'سالك',slow:'تأخير',closed:'مغلق'}],['traffic','الازدحام الآن',traffic],['forecast','التوقّع بعد ٣٠ دقيقة',traffic]].map(([k,label,opts])=>'<label for="'+k+'">'+label+'</label><select id="'+k+'">'+opt(opts,r[k])+'</select>').join('');
+ $('inputs').innerHTML=[['state','حالة الطريق',{open:'سالك',slow:'تأخير',closed:'مغلق'}],['traffic','الازدحام الآن',traffic]].map(([k,label,opts])=>'<label for="'+k+'">'+label+'</label><select id="'+k+'">'+opt(opts,r[k])+'</select>').join('');
  $('dialog').showModal();
 }
 function render(){
  cancelAnimationFrame(animation);vehicles=[];
  if(map){map.remove();map=null;}mode='';
- const app=$('app');app.innerHTML=path==='/fleet'?'<div class="cards">'+data.jobs.map(card).join('')+'</div>':path==='/dispatch'?dispatch():path==='/roads'?roads():path==='/inbox'?inbox():dashboard();
+ const app=$('app');app.innerHTML=path==='/agents'?agentView():path==='/fleet'?'<div class="cards">'+data.jobs.map(card).join('')+'</div>':path==='/dispatch'?dispatch():path==='/roads'?roads():path==='/inbox'?inbox():dashboard();
  app.setAttribute('aria-busy','false');if($('map'))setupMap();
  if($('mapsector'))$('mapsector').onchange=e=>{focusSector=e.target.value;render();};
  document.querySelectorAll('[data-visit]').forEach(button=>button.onclick=()=>{
@@ -217,6 +279,7 @@ function render(){
   map.setView(marker.getLatLng(),17);marker.openTooltip();
   if(innerWidth<700)$('map').scrollIntoView({block:'center'});
  });
+ if($('forecastRun'))$('forecastRun').onclick=()=>write('/api/agents/clock',{day:Number($('simDay').value),slot:Number($('simTime').value)});
  if($('sector'))$('sector').onchange=e=>location.assign('/dispatch?sector='+e.target.value);
  if($('filter'))$('filter').onchange=e=>{filter=e.target.value;render();};
  if($('move'))$('move').onclick=()=>setMode('move');
@@ -241,8 +304,8 @@ async function write(url,body){
  catch(e){$('error').textContent=e.message;}finally{busy=false;}
 }
 $('form').onsubmit=e=>{e.preventDefault();if(dialogMode==='stop'){const v=$('stopName').value.trim();if(!v)return;$('dialog').close();mode='';setMode('stop',v);}
- else if(dialogMode==='closure'){const e=segments[Number($('segment').value)],r=data.reports.find(x=>x.id===e.road);$('dialog').close();write('/api/mobility/report',{id:e.road,edge:[e.a,e.b],state:'closed',traffic:r?.traffic||'clear',forecast:r?.forecast||'clear'});}
- else{const body={id:roadId,state:$('state').value,traffic:$('traffic').value,forecast:$('forecast').value};$('dialog').close();write('/api/mobility/report',body);}};
+ else if(dialogMode==='closure'){const e=segments[Number($('segment').value)],r=data.reports.find(x=>x.id===e.road);$('dialog').close();write('/api/mobility/report',{id:e.road,edge:[e.a,e.b],state:'closed',traffic:r?.traffic||'clear'});}
+ else{const body={id:roadId,state:$('state').value,traffic:$('traffic').value};$('dialog').close();write('/api/mobility/report',body);}};
 $('cancel').onclick=()=>$('dialog').close();
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mode)setMode(mode);});
 $('nav').innerHTML=Object.entries(pages).map(([p,[name,,icon]])=>'<a href="'+p+'" '+(p===path?'class="on" aria-current="page"':'')+'>'+ic(icon)+name+'</a>').join('');

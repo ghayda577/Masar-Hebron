@@ -45,14 +45,19 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == "/api/fleet" or path.startswith("/api/sectors/") and path.endswith("/inbox"):
+        if path in ("/api/fleet","/api/agents") or path.startswith("/api/sectors/") and path.endswith(("/inbox","/events")):
             with closing(connect()) as db, db:
                 data = fleet.access(db)
+                if path=="/api/agents":
+                    return self.reply(data["agents"])
+                if path.endswith("/events"):
+                    rows=db.execute("SELECT topic,body FROM sector_events WHERE recipient=? ORDER BY topic,segment",(path.split("/")[3],))
+                    return self.reply([dict(topic=r[0],payload=json.loads(r[1])) for r in rows])
                 if path != "/api/fleet":
                     row = db.execute("SELECT body FROM fleet_receipts WHERE sector=? ORDER BY rowid DESC LIMIT 1", (path.split("/")[3],)).fetchone()
                     return self.reply(json.loads(row[0]) if row else {"error":"Unknown sector"}, 200 if row else 404)
             return self.reply(data)
-        if path in ("/fleet", "/roads", "/inbox", "/dispatch"):
+        if path in ("/fleet", "/roads", "/inbox", "/dispatch", "/agents"):
             self.path = "/index.html"
             return super().do_GET()
         if path in ("/api/mobility", "/api/healthcare/inbox"):
@@ -90,6 +95,23 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, UnicodeError):
             return self.reply({"error": "Invalid JSON request"}, 400)
         path = urlsplit(self.path).path
+        if path in ("/api/agents/clock","/api/agents/corridor","/api/agents/evacuation","/api/agents/fleet-summary"):
+            try:
+                with closing(connect()) as db, db:
+                    simulation=path.endswith("/clock")
+                    shared=mobility.access(db,"clock" if simulation else None,body)
+                    result=fleet.access(db,shared=shared)
+                    if not simulation:
+                        import agents
+                        bus=agents.Network(db,result["agents"]["clock"],{},shared["revision"])
+                        bus.inputs={"effective":shared["routing_reports"]}
+                        source,task={"/api/agents/corridor":("healthcare","transportation.corridor.assess"),
+                                     "/api/agents/evacuation":("emergency","transportation.evacuation.plan"),
+                                     "/api/agents/fleet-summary":("waste","waste.fleet.summary")}[path]
+                        result=bus.ask(source,"T5",task,body)
+                return self.reply(result)
+            except ValueError as err:
+                return self.reply({"error":str(err)},400)
         if path in ("/api/fleet/move","/api/fleet/stop","/api/fleet/arrive","/api/fleet/reset","/api/fleet/start","/api/fleet/clear"):
             try:
                 with closing(connect()) as db, db:

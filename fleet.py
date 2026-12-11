@@ -1,5 +1,6 @@
 """Municipal service trips and sector deliveries on the shared street graph."""
 import json
+import agents
 import math
 import time
 from functools import lru_cache
@@ -214,7 +215,12 @@ def access(db, action=None, body=None, shared=None):
         shared = m.access(db,"emergency",dict(point=body.get("point"),destination=dest))
     elif shared is None:
         shared = m.access(db)
-    reports = {r["id"]:r for r in shared["reports"]}
+    reports=shared["routing_reports"]
+    info=shared["agents"]
+    bus=agents.Network(db,info["clock"],{r["id"]:r for r in shared["reports"]},shared["revision"])
+    bus.correlation=info["correlation"]
+    bus.trace=info["trace"]
+    bus.inputs={"effective":reports}
     now = time.time()
     db.execute("CREATE TABLE IF NOT EXISTS fleet_jobs(sector TEXT PRIMARY KEY, body TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS fleet_receipts(sector TEXT, version TEXT, stamp TEXT, body TEXT, PRIMARY KEY(sector,version))")
@@ -308,7 +314,7 @@ def access(db, action=None, body=None, shared=None):
             job["version"]+=1
             job["updated"]=m.moment().isoformat()
             changed=True
-        best=plan(job["origin"],job["stops"],reports,key=="waste",key)
+        best=bus.ask(key,"T5","dispatch.plan",dict(origin=job["origin"],stops=job["stops"],sector=key))
         base=plan(job["origin"],job["stops"],{},False,key)
         status="done" if not job["stops"] else "ready" if best else "blocked"
         if running and (not motion or replan):
@@ -331,11 +337,19 @@ def access(db, action=None, body=None, shared=None):
         receipt=dict(sector=key,name=name,title=title,vehicle=vehicle,status=status,version=version,updated=stamp,
                      eta=best["arrival_seconds"] if best else None,stops=len(job["stops"]),route=best,simulated=True,
                      position=result["origin"],reason=reason)
-        db.execute("INSERT OR IGNORE INTO fleet_receipts VALUES (?,?,?,?)",(key,version,stamp,json.dumps(receipt)))
+        route_roads=dict.fromkeys(e["road"] for e in (best or {}).get("timeline",[]) if "road" in e)
+        receipt.update(forecast_time=bus.valid_until,forecast_roads=[
+            dict(id=r,name=info["streets"][r]["name"],level=info["forecast"][r]["forecast"])
+            for r in route_roads if r in info["forecast"]],correlation_id=bus.correlation,road_state_version=shared["revision"],
+                       route_id=f"{vehicle}-{version}",valid_until=bus.valid_until)
+        bus.handlers["T5"].handle(bus,"dispatch.deliver",receipt)
+        if key=="waste":
+            bus.ask("waste","T5","waste.fleet.summary",dict(object_id=vehicle,sequence=job["version"],
+                    status=status,observed_at=stamp,route_id=receipt["route_id"]))
     messages=[]
     for (raw,) in db.execute("SELECT body FROM fleet_receipts ORDER BY stamp DESC,rowid DESC LIMIT 60"):
         record=json.loads(raw)
         record.pop("route")
         messages.append(record)
-    return dict(jobs=jobs,reports=shared["reports"],messages=messages,hospitals=shared["hospitals"],destination=shared["destination"])
+    return dict(jobs=jobs,agents=info,reports=shared["reports"],messages=messages,hospitals=shared["hospitals"],destination=shared["destination"])
 

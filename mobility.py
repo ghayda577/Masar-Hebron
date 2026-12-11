@@ -1,6 +1,7 @@
 """Routing on a local OSM street graph using fictional road reports."""
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import agents
 import heapq
 import json
 import math
@@ -10,8 +11,12 @@ CITY = json.loads((Path(__file__).parent / "data/streets.json").read_text(encodi
 NODES = CITY["nodes"]
 GRAPH = defaultdict(list)
 NAMES = {}
+FORECAST_STREETS = {}
 for road, name, vertices, one_way in CITY["roads"]:
     NAMES[road] = name
+    if road in agents.HISTORY["road_zones"]:
+        segment = FORECAST_STREETS.setdefault(road, dict(name=name or "مقطع "+road, lines=[]))
+        segment["lines"].append([NODES[node] for node in vertices])
     for a, b in zip(vertices, vertices[1:]):
         p, q = NODES[a], NODES[b]
         meters = math.hypot((p[0]-q[0])*111200, (p[1]-q[1])*94800)
@@ -208,35 +213,40 @@ def access(db, action=None, body=None):
         if body.get("destination") not in LABELS:
             raise ValueError("اختر مستشفى من القائمة.")
         state.update(start=pickup_node(point,DESTS[body["destination"]]),destination=body["destination"])
-    elif action == "report":
-        report = state["reports"].get(str(body.get("id")))
-        if report is None and body.get("state")=="closed":
-            road=str(body.get("id"))
-            edge=body.get("edge")
-            if isinstance(edge,list) and len(edge)==2 and all(isinstance(n,str) and n in NODES for n in edge):
-                a,b=edge
-                if any(node==b and way==road for node,way,_ in GRAPH[a]):
-                    report=dict(id=road,name=NAMES.get(road) or f"مقطع {road}",edge=edge,
-                                point=[(u+v)/2 for u,v in zip(NODES[a],NODES[b])],source="إغلاق تجريبي")
-                    state["reports"][road]=report
-        if not report or body.get("state") not in ("open","slow","closed") or any(body.get(k) not in ("clear","busy","heavy") for k in ("traffic","forecast")):
-            raise ValueError("تحقّق من بيانات تحديث الطريق.")
-        report.update({k:body[k] for k in ("state","traffic","forecast")})
-        if body.get("edge"):
-            report["scope"]="road"
-        report["updated"] = moment().isoformat()
-    expired_now = False
-    for report in state["reports"].values():
-        until = datetime.fromisoformat(report["updated"]) + timedelta(minutes=30)
-        expired = moment() >= until
-        expired_now |= expired != report.get("forecast_expired", False)
-        report["forecast_expired"] = expired
-    if action or expired_now:
-        state["updated"] = moment().isoformat()
-        state["revision"] += 1
-    view = snapshot(state)
+    clock=state.setdefault("clock",{"day":0,"slot":16})
+    if action=="clock":
+        day,slot=body.get("day"),body.get("slot")
+        if type(day) is not int or type(slot) is not int or not 0<=day<7 or not 0<=slot<48:
+            raise ValueError("اختر يومًا وفترة صحيحة للمحاكاة.")
+        clock.update(day=day,slot=slot)
+    bus=agents.Network(db,clock,state["reports"],state["revision"])
+    expired=bus.ask("T5","T2","road.expire",{})
+    for report in expired:
+        state["reports"][report["id"]]=report
+    if action=="report":
+        report=bus.ask("sector","T2","road.review",body)
+        state["reports"][report["id"]]=report
+    migrate=state.get("agent_model")!=2
+    if action or migrate or expired:
+        state["updated"]=moment().isoformat()
+        state["revision"]+=1
+        state["agent_model"]=2
+    bus.revision=state["revision"]
+    inputs=bus.ask("T5","T4","road.inputs",{})
+    if action or migrate or expired:
+        changes=list(expired)
+        if action=="report":
+            changes.append(state["reports"][str(body["id"])])
+        bus.publish_inputs(inputs,changes)
+    view=snapshot(dict(state,reports=inputs["effective"]))
+    view["reports"]=[dict(r,forecast=inputs["effective"][rid].get("forecast","clear"),forecast_expired=False)
+                     for rid,r in state["reports"].items()]
+    view["agents"]=dict(clock=clock,timestamp=bus.timestamp,streets=FORECAST_STREETS,forecast=inputs["forecast"],
+                        observed=inputs["observed"],trace=bus.trace,correlation=bus.correlation,
+                        wires={k:"transportation."+v for k,v in agents.WIRES.items()})
+    view["routing_reports"]=inputs["effective"]
     db.execute("CREATE TABLE IF NOT EXISTS healthcare_inbox (revision INTEGER PRIMARY KEY, message TEXT NOT NULL)")
-    if action or expired_now or not row:
+    if action or migrate or not row or expired:
         db.execute("INSERT OR REPLACE INTO mobility VALUES (1,?)",(json.dumps(state),))
     receipt = view["healthcare"]
     receipt.update(simulated=True, baseline=view["baseline"], baseline_closed=view["baseline_closed"],

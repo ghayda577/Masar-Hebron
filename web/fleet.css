@@ -44,3 +44,4 @@ nav .on{background:#d5ed9a;color:#19352c;border-radius:6px}
 @media(max-width:900px){.metrics .metric{padding:3px 10px}.metric b{font-size:25px}.bars{gap:10px 16px}.pagehead{padding:6px 0 12px}}
 @media(max-width:700px){.metrics{padding:7px}.metrics .metric{padding:7px;border:0}.bars{grid-template-columns:1fr}.map{height:345px}.pagehead{align-items:flex-start}.overview .routeRow{padding:10px 14px}}
 .tripCaption{display:grid;gap:3px;padding:10px 16px;border-inline-start:4px solid #08794f;background:#f0f8ef;color:#25553e}.tripCaption span,.tripCaption small{font-size:13px}.tripCaption small{color:#536960}
+.forecastControls{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem 1rem;padding:.75rem 1rem;background:#f5f8fa;color:#283d4d}.forecastControls .buttons{width:100%;margin:0}.forecastControls small,.receiptForecast{display:block;color:#506370}.forecastKey{font-size:.83rem}.forecastKey b:first-child{color:#ab2644}.forecastKey b:nth-child(2){color:#985409}
