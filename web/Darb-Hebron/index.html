@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مسار | نقاط الخليل</title>
+<link rel="stylesheet" href="../vendor/leaflet.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:320px 1fr;font:16px/1.6 Tahoma,Arial,sans-serif;color:#182d36}
+aside{padding:22px;overflow:auto;height:100dvh}
+h1{font-size:24px;margin:0}
+p,small{color:#526675;font-size:13px}
+button{display:block;background:white;color:inherit;border:0;border-bottom:1px solid #e6ebef;width:100%;text-align:start;font:inherit;padding:10px;cursor:pointer}
+button:hover,button.active{background:#edf6f4;color:#006957}
+button small{display:block}
+#all{background:#126953;color:white;border-radius:10px;text-align:center}
+#map{height:100dvh;direction:ltr}
+.leaflet-popup-content{font:15px/1.9 Tahoma,Arial,sans-serif}
+@media(max-width:720px){body{display:flex;flex-direction:column}#map{order:-1;height:60dvh}aside{height:40dvh;padding:12px}}
+</style>
+<aside>
+<h1>نقاط الخليل</h1>
+<p>مواقع من درب وخرائط الشارع المفتوحة. الحالة المرورية غير متوفّرة.</p>
+<button id="all">عرض كل النقاط</button>
+<div id="list"></div>
+</aside>
+<main id="map"></main>
+<script src="../vendor/leaflet.js"></script>
+<script src="markers.js"></script>
+<script>
+const map=L.map('map').setView([31.53,35.1],12);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+}).addTo(map);
+const list=document.querySelector('#list');
+async function loadPoints(){
+  const response=await fetch('hebron.geojson');
+  if(!response.ok)throw Error(response.status);
+  const points=await response.json();
+  const group=L.featureGroup().addTo(map);
+  for(const feature of points.features){
+    const pin=darbMarker(feature).addTo(group);
+    const button=document.createElement('button');
+    button.textContent=pin.options.title;
+    const source=document.createElement('small');
+    source.textContent=feature.properties.source;
+    button.append(source);
+    button.onclick=()=>{
+      map.setView(pin.getLatLng(),18,{animate:false});
+      pin.openPopup();
+    };
+    pin.on('popupopen',()=>button.classList.add('active'));
+    pin.on('popupclose',()=>button.classList.remove('active'));
+    list.append(button);
+  }
+  const fit=()=>{map.closePopup();map.fitBounds(group.getBounds(),{padding:[36,36]});};
+  document.querySelector('#all').onclick=fit;
+  fit();
+}
+loadPoints().catch(()=>list.textContent='تعذّر تحميل ملف نقاط الخليل من الخادم.');
+</script>
+</html>

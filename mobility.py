@@ -78,7 +78,7 @@ def exits(node):
     return result
 
 
-def crosses_point(a,b,edge):
+def crosses_point(a,b,edge,position=0.5):
     if not edge:
         return False
     if ":" not in a:
@@ -86,19 +86,27 @@ def crosses_point(a,b,edge):
     left,right,_,fraction=a.split(":")
     if {left,right}!=set(edge):
         return False
-    return float(fraction)<=0.5 if b==right else float(fraction)>=0.5
+    if left!=edge[0]:
+        position=1-position
+    return float(fraction)<=position if b==right else float(fraction)>=position
 
 
 def is_closed(report,a,b):
-    return report.get("state")=="closed" and (report.get("scope")!="point" or crosses_point(a,b,report.get("edge")))
+    if report.get("state")=="closed":
+        return True
+    gate=report.get("checkpoint")
+    return bool(gate and gate["state"]=="closed" and crosses_point(a,b,gate["edge"],gate["fraction"]))
 
 
-def route(start, end, reports, speed_kmh=25.2, excluded=()):
-    queue = [(0, start)]
+def route(start, end, reports, speed_kmh=25.2, excluded=(), max_cost=math.inf):
+    queue = [(0, 0, start)]
+    target=coordinate(end)
     costs = {start: 0}
     prev = {}
     while queue:
-        cost, a = heapq.heappop(queue)
+        estimate, cost, a = heapq.heappop(queue)
+        if estimate>max_cost:
+            return None
         if cost != costs[a]:
             continue
         if a == end:
@@ -113,10 +121,15 @@ def route(start, end, reports, speed_kmh=25.2, excluded=()):
             seconds = meters * 3.6 / speed_kmh * factor
             if crosses_point(a,b,report.get("edge")):
                 seconds += 60 * (3 if report["state"] == "slow" else 0)
+            gate=report.get("checkpoint")
+            if gate and gate["state"]=="slow" and crosses_point(a,b,gate["edge"],gate["fraction"]):
+                seconds += gate["delay_s"]
             if cost + seconds < costs.get(b, math.inf):
                 costs[b] = cost + seconds
                 prev[b] = (a, road, meters)
-                heapq.heappush(queue, (costs[b], b))
+                point=NODES[b]
+                straight=math.hypot((point[0]-target[0])*111200,(point[1]-target[1])*94800)
+                heapq.heappush(queue, (costs[b]+straight*3.6/speed_kmh, costs[b], b))
     if end not in costs:
         return None
     path, roads, distance = [end], [], 0
@@ -151,29 +164,23 @@ def moment():
     return datetime.now(timezone.utc).replace(microsecond=0)
 
 
+def checkpoint_reports():
+    features=json.loads((Path(__file__).parent/"web/Darb-Hebron/hebron.geojson").read_bytes())["features"]
+    bindings=json.loads((Path(__file__).parent/"data/checkpoint_edges.json").read_bytes())
+    reports={}
+    for feature in features:
+        key=feature["id"]
+        link=bindings[key]
+        props=feature["properties"]
+        state=link["state"]
+        reports[key]=dict(link,id=key,point=feature["geometry"]["coordinates"][::-1],
+            name=props["name"] or "نقطة غير مسمّاة",scope="checkpoint",traffic="busy" if state=="slow" else "clear",
+            confidence=props["confidence"],source=props["source"],updated=moment().isoformat())
+    return reports
+
+
 def seed():
-    now = moment()
-    initial = route(START, DESTS["A"], {})
-    reports = {}
-    # Use a closable street with a connected detour for the opening demonstration.
-    for road in initial["roads"][len(initial["roads"])//3:]:
-        detour = route(START, DESTS["A"], {road:{"state":"closed"}})
-        if detour and detour["meters"] > initial["meters"]+30:
-            break
-    def post(road_id, name, state, traffic, forecast, mins, path):
-        i = path["roads"].index(road_id)
-        edge = path["nodes"][i:i+2]
-        p,q = (NODES[n] for n in edge)
-        reports[road_id] = dict(id=road_id,name=name,state=state,traffic=traffic,
-            forecast=forecast,edge=edge,point=[(p[0]+q[0])/2,(p[1]+q[1])/2],
-            updated=(now-timedelta(minutes=mins)).isoformat(),source="بلاغ ميداني تجريبي")
-    post(road,"نقطة السرو","closed","heavy","busy",4,initial)
-    for path,name,state,traffic,forecast,mins in [
-        (detour,"نقطة الياسمين","open","clear","clear",2),
-        (initial,"نقطة الزيتون","slow","busy","heavy",7)]:
-        rid = next(r for r in reversed(path["roads"]) if r not in reports)
-        post(rid,name,state,traffic,forecast,mins,path)
-    return {"start":START,"destination":"A","reports":reports,"revision":1,"updated":now.isoformat()}
+    return dict(start=START,destination="A",reports=checkpoint_reports(),revision=1,updated=moment().isoformat())
 
 
 def snapshot(state):
@@ -201,8 +208,10 @@ def access(db, action=None, body=None):
     db.execute("CREATE TABLE IF NOT EXISTS mobility (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
     row = db.execute("SELECT body FROM mobility WHERE id=1").fetchone()
     state = json.loads(row[0]) if row else seed()
-    for report in state["reports"].values():
-        report.setdefault("scope","point" if report["name"] in ("نقطة السرو","نقطة الزيتون","نقطة الياسمين") else "road")
+    if state.get("agent_model")!=3:
+        retained={key:r for key,r in state["reports"].items()
+                  if r.get("scope")!="point" and r["name"] not in ("نقطة السرو","نقطة الزيتون","نقطة الياسمين")}
+        state["reports"]={**checkpoint_reports(),**retained}
     if action == "emergency":
         point = body.get("point")
         if not isinstance(point,list) or len(point)!=2 or any(type(x) not in (float,int) or not math.isfinite(x) for x in point):
@@ -226,11 +235,11 @@ def access(db, action=None, body=None):
     if action=="report":
         report=bus.ask("sector","T2","road.review",body)
         state["reports"][report["id"]]=report
-    migrate=state.get("agent_model")!=2
+    migrate=state.get("agent_model")!=3
     if action or migrate or expired:
         state["updated"]=moment().isoformat()
         state["revision"]+=1
-        state["agent_model"]=2
+        state["agent_model"]=3
     bus.revision=state["revision"]
     inputs=bus.ask("T5","T4","road.inputs",{})
     if action or migrate or expired:
@@ -239,7 +248,7 @@ def access(db, action=None, body=None):
             changes.append(state["reports"][str(body["id"])])
         bus.publish_inputs(inputs,changes)
     view=snapshot(dict(state,reports=inputs["effective"]))
-    view["reports"]=[dict(r,forecast=inputs["effective"][rid].get("forecast","clear"),forecast_expired=False)
+    view["reports"]=[dict(r,forecast=inputs["effective"].get(r.get("road",rid),{}).get("forecast"),forecast_expired=False)
                      for rid,r in state["reports"].items()]
     view["agents"]=dict(clock=clock,timestamp=bus.timestamp,streets=FORECAST_STREETS,forecast=inputs["forecast"],
                         observed=inputs["observed"],trace=bus.trace,correlation=bus.correlation,

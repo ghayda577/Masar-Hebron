@@ -1,0 +1,179 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "cpos_007",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.108671,
+          31.599659
+        ]
+      },
+      "properties": {
+        "name": "الحواور",
+        "source": "Darb",
+        "confidence": "medium",
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cpos_008",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.117978,
+          31.501084
+        ]
+      },
+      "properties": {
+        "name": "الفحص",
+        "source": "Darb",
+        "confidence": "medium",
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cpos_009",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.1553,
+          31.499228
+        ]
+      },
+      "properties": {
+        "name": "بني نعيم",
+        "source": "Darb",
+        "confidence": "medium",
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cpos_010",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.103543,
+          31.562627
+        ]
+      },
+      "properties": {
+        "name": "راس الجورة",
+        "source": "Darb",
+        "confidence": "high",
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cpos_011",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.132853,
+          31.470806
+        ]
+      },
+      "properties": {
+        "name": "زيف",
+        "source": "Darb",
+        "confidence": "medium",
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cpos_012",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.078737,
+          31.560198
+        ]
+      },
+      "properties": {
+        "name": "فرش الهوى",
+        "source": "Darb",
+        "confidence": "high",
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cpos_013",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.025487,
+          31.454794
+        ]
+      },
+      "properties": {
+        "name": "كرمة",
+        "source": "Darb",
+        "confidence": "medium",
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/4973647874",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.1103643,
+          31.5248428
+        ]
+      },
+      "properties": {
+        "name": "Machpela Checkpoint",
+        "source": "OpenStreetMap",
+        "confidence": null,
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/4973647884",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.1019801,
+          31.526573
+        ]
+      },
+      "properties": {
+        "name": "نقطة التفتيش ٥٦",
+        "source": "OpenStreetMap",
+        "confidence": null,
+        "status": "unknown"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5114691324",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          35.1104733,
+          31.5256219
+        ]
+      },
+      "properties": {
+        "name": null,
+        "source": "OpenStreetMap",
+        "confidence": null,
+        "status": "unknown"
+      }
+    }
+  ],
+  "attribution": "© OpenStreetMap contributors",
+  "licence": "https://www.openstreetmap.org/copyright",
+  "osm_snapshot": "2026-11-01T18:21:40.381Z",
+  "darb_source": "prisma/migrations/20261108120000_checkpoint_positions/migration.sql"
+}

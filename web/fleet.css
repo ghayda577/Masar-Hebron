@@ -45,3 +45,16 @@ nav .on{background:#d5ed9a;color:#19352c;border-radius:6px}
 @media(max-width:700px){.metrics{padding:7px}.metrics .metric{padding:7px;border:0}.bars{grid-template-columns:1fr}.map{height:345px}.pagehead{align-items:flex-start}.overview .routeRow{padding:10px 14px}}
 .tripCaption{display:grid;gap:3px;padding:10px 16px;border-inline-start:4px solid #08794f;background:#f0f8ef;color:#25553e}.tripCaption span,.tripCaption small{font-size:13px}.tripCaption small{color:#536960}
 .forecastControls{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem 1rem;padding:.75rem 1rem;background:#f5f8fa;color:#283d4d}.forecastControls .buttons{width:100%;margin:0}.forecastControls small,.receiptForecast{display:block;color:#506370}.forecastKey{font-size:.83rem}.forecastKey b:first-child{color:#ab2644}.forecastKey b:nth-child(2){color:#985409}
+
+.gateTotals,.gateRow{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #e5ebee;flex-wrap:wrap}
+.gateList{max-height:620px;overflow:auto}
+.gateRow .gateName{display:block;flex:1;text-align:start;background:none;border:0;padding:0;min-width:90px}
+.gateName small{display:block;color:#617386;font-weight:400;margin-top:4px}
+.gateStatus{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:5px 9px;border-radius:16px;font-weight:700}
+.gateStatus:before{content:'';width:7px;height:7px;background:currentColor;border-radius:50%}
+.gateStatus.open{background:#eef8e8;color:#3a720e}
+.gateStatus.slow{background:#fff1e6;color:#a84100}
+.gateStatus.closed{background:#ffedeb;color:#b62b21}
+.gateAction{display:block;width:100%;margin-top:10px;background:#126953;color:white}
+.darb-pin:focus-visible{outline:3px solid #165799;border-radius:50%}
+.leaflet-popup-content [dir=rtl]{font:14px/1.8 Tahoma,Arial,sans-serif;min-width:190px}

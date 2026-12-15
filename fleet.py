@@ -148,9 +148,12 @@ def leg_options(origin,destination,speed,report_json):
     seen={tuple(primary["nodes"])}
     edges=list(zip(primary["nodes"],primary["nodes"][1:]))
     # Try central edges first to find visibly different feasible itineraries.
-    mid=len(edges)//2
-    for a,b in edges[mid:]+edges[:mid]:
-        other=m.route(origin,destination,reports,speed,excluded={(a,b)})
+    # Sample several places along a leg and bound optional detours only.
+    samples=min(6,len(edges))
+    for i in sorted(range(samples),key=lambda i:abs(i-samples/2)):
+        a,b=edges[i*len(edges)//samples]
+        other=m.route(origin,destination,reports,speed,excluded={(a,b)},
+                      max_cost=primary["cost_seconds"]*1.6+90)
         if other and tuple(other["nodes"]) not in seen:
             choices.append(other)
             seen.add(tuple(other["nodes"]))
@@ -331,6 +334,18 @@ def access(db, action=None, body=None, shared=None):
                     best=best,base=base,version=version,status=status,updated=stamp,finished=job["finished"],
                     vehicle_type=PROFILES[key][1],speed_kmh=PROFILES[key][0],
                     stops=[dict(name=s["name"],point=m.NODES[s["node"]]) for s in job["stops"]])
+        def crossings(path):
+            found=set()
+            for edge in (path or {}).get("timeline",[]):
+                gate=reports.get(edge.get("road"),{}).get("checkpoint")
+                if gate and m.crosses_point(edge["a"],edge["b"],gate["edge"],gate["fraction"]):
+                    found.add(gate["id"])
+            return found
+
+        used=crossings(best)
+        relevant=used | crossings(base)
+        result["checkpoints"]=[dict(id=g["id"],name=g["name"],state=g["state"],used=g["id"] in used)
+                               for g in shared["reports"] if g["id"] in relevant]
         jobs.append(result)
         result["alternatives"],result["closed_on_baseline"]=compare_routes(
             job["origin"],best,base,reports,PROFILES[key][0])
@@ -338,7 +353,7 @@ def access(db, action=None, body=None, shared=None):
                      eta=best["arrival_seconds"] if best else None,stops=len(job["stops"]),route=best,simulated=True,
                      position=result["origin"],reason=reason)
         route_roads=dict.fromkeys(e["road"] for e in (best or {}).get("timeline",[]) if "road" in e)
-        receipt.update(forecast_time=bus.valid_until,forecast_roads=[
+        receipt.update(checkpoints=result["checkpoints"],forecast_time=bus.valid_until,forecast_roads=[
             dict(id=r,name=info["streets"][r]["name"],level=info["forecast"][r]["forecast"])
             for r in route_roads if r in info["forecast"]],correlation_id=bus.correlation,road_state_version=shared["revision"],
                        route_id=f"{vehicle}-{version}",valid_until=bus.valid_until)

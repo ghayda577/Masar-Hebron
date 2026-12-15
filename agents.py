@@ -45,7 +45,10 @@ class Roads:
         import mobility as m
         road=str(payload.get("id",""))
         state=payload.get("state")
-        if road not in m.NAMES or state not in ("open","slow","closed") or payload.get("traffic") not in ("clear","busy","heavy"):
+        checkpoint=bus.roads.get(road,{}).get("scope")=="checkpoint"
+        if checkpoint and payload.get("edge") is not None:
+            raise ValueError("لا يمكن تغيير موقع النقطة من بلاغ طريق.")
+        if (not checkpoint and road not in m.NAMES) or state not in ("open","slow","closed") or payload.get("traffic") not in ("clear","busy","heavy"):
             raise ValueError("رفض T2 البلاغ: معرّف الطريق أو حالة الطريق أو القراءة غير صالحة.")
         existing=bus.roads.get(road)
         edge=payload.get("edge")
@@ -73,6 +76,8 @@ class Roads:
                       source=report.get("source","إغلاق تجريبي"),state=state,traffic=payload["traffic"],
                       approval_ref="T2-"+uuid4().hex[:10],road_state_version=bus.revision+1,
                       updated=m.moment().isoformat())
+        if checkpoint:
+            report["traffic"]="busy" if state=="slow" else "clear"
         return report
 
 
@@ -101,7 +106,12 @@ class Optimizer:
             observations=bus.ask("T4","T1","traffic.observed",{})
             approved=bus.ask("T4","T2","road.snapshot",{})
             forecast=bus.ask("T4","T3","traffic.forecast",observations)
-            effective={road:dict(r) for road,r in approved.items()}
+            effective={road:dict(r) for road,r in approved.items() if r.get("scope")!="checkpoint"}
+            for gate in approved.values():
+                if gate.get("scope")=="checkpoint":
+                    entry=effective.setdefault(gate["road"],{})
+                    entry["checkpoint"]=gate
+                    entry.setdefault("name",gate["name"])
             for road,entry in forecast.items():
                 data=effective.setdefault(road,{})
                 if observations[road]["traffic"] is not None:

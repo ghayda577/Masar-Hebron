@@ -56,3 +56,29 @@ class TransportAgentsTest(unittest.TestCase):
         self.assertNotEqual(r["forecast"],"fake")
         saved=self.db.execute("SELECT body FROM sector_events WHERE topic='transportation.road.closed' AND recipient='water'").fetchone()
         self.assertEqual(json.loads(saved[0])["approval_ref"],r["approval_ref"])
+
+    def test_checkpoint_costs_on_all_vehicle_profiles(self):
+        with self.db:
+            initial=mobility.access(self.db)
+        gates=[r for r in initial["reports"] if r["scope"]=="checkpoint"]
+        self.assertEqual(len(gates),10)
+        for gate in gates:
+            a,b=gate["edge"]
+            self.assertLess(gate["offset_m"],15)
+            self.assertTrue(any(node==b and road==gate["road"] for node,road,_ in mobility.GRAPH[a]))
+        gate=gates[0]
+        a,b=gate["edge"]
+        costs={}
+        for state in ("open","slow","closed"):
+            with self.db:
+                view=mobility.access(self.db,"report",dict(id=gate["id"],state=state,traffic="clear"))
+            reports=view["routing_reports"]
+            for sector in fleet.SECTORS:
+                trip=fleet.plan(a,[dict(name="stop",node=b)],reports,False,sector)
+                if state=="closed":
+                    self.assertFalse(trip and any(e["a"]==a and e["b"]==b for e in trip["timeline"]))
+                elif state=="open":
+                    costs[sector]=trip["drive_seconds"]
+                else:
+                    self.assertGreater(trip["drive_seconds"],costs[sector])
+                    self.assertLessEqual(trip["drive_seconds"],costs[sector]+180)
