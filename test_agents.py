@@ -81,4 +81,4 @@ class TransportAgentsTest(unittest.TestCase):
                     costs[sector]=trip["drive_seconds"]
                 else:
                     self.assertGreater(trip["drive_seconds"],costs[sector])
-                    self.assertLessEqual(trip["drive_seconds"],costs[sector]+180)
+                    self.assertLessEqual(trip["drive_seconds"],costs[sector]+240)

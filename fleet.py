@@ -344,7 +344,7 @@ def access(db, action=None, body=None, shared=None):
 
         used=crossings(best)
         relevant=used | crossings(base)
-        result["checkpoints"]=[dict(id=g["id"],name=g["name"],state=g["state"],used=g["id"] in used)
+        result["checkpoints"]=[dict(id=g["id"],name=g["name"],state=g["state"],delay_s=g["delay_s"],used=g["id"] in used)
                                for g in shared["reports"] if g["id"] in relevant]
         jobs.append(result)
         result["alternatives"],result["closed_on_baseline"]=compare_routes(

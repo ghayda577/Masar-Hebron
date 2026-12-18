@@ -58,14 +58,14 @@ class CheckpointRefreshTest(unittest.TestCase):
         self.assertEqual(events, [])           # nothing published for the very first status
         self.assertTrue(all("window" in r for r in reports.values()))
         self.assertEqual(checkpoints.refresh(reports, DAY), (False, [], []))  # same window: nothing to do
-        later = next(DAY + STEP * i for i in range(1, 200)
-                     if any(checkpoints.status(k, DAY + STEP * i)["state"] != reports[k]["state"] for k in reports))
+        previous = {key: dict(r) for key,r in reports.items()}
+        later = DAY + STEP
         touched, changed, events = checkpoints.refresh(reports, later)
         self.assertTrue(touched)
         self.assertTrue(events)
         for r in events:
             self.assertTrue(r["approval_ref"].startswith("T2-CP-"))
-            self.assertEqual(r["state"], checkpoints.status(r["id"], later)["state"])
+            self.assertEqual(r["state"], checkpoints.status(r["id"], later, previous[r["id"]])["state"])
             self.assertTrue(r["valid_until"] > later.isoformat())
 
 
@@ -84,10 +84,13 @@ class CheckpointEndToEndTest(unittest.TestCase):
     def test_refresh_bumps_revision_and_notifies_sectors(self):
         first = self.access(DAY)
         before = self.gates(first)
-        later = next(DAY + STEP * i for i in range(1, 200)
-                     if any(checkpoints.status(k, DAY + STEP * i)["state"] != before[k]["state"] for k in before))
-        second = self.access(later)
-        after = self.gates(second)
+        for i in range(1, 25):
+            later = DAY + STEP * i
+            second = self.access(later)
+            after = self.gates(second)
+            if any(before[k]["state"] != after[k]["state"] for k in before):
+                break
+            before = after
         self.assertGreater(second["revision"], first["revision"])
         moved = [k for k in before if before[k]["state"] != after[k]["state"]]
         self.assertTrue(moved)
@@ -111,7 +114,27 @@ class CheckpointEndToEndTest(unittest.TestCase):
         self.assertEqual(self.gates(view)[key]["state"], "closed")
         self.assertEqual(self.gates(self.access(DAY + timedelta(seconds=40)))[key]["state"], "closed")
         resumed = self.access(DAY + STEP)
-        self.assertEqual(self.gates(resumed)[key]["state"], checkpoints.status(key, DAY + STEP)["state"])
+        current = self.gates(resumed)[key]
+        self.assertFalse(current["manual"])
+        self.assertEqual(current["window"],checkpoints.window_index(DAY + STEP))
+        self.assertIn("محاكاة",current["status_source"])
+
+    def test_queue_continuity_and_clock(self):
+        morning = self.access(DAY,"clock",{"day":0,"slot":16})
+        before = self.gates(morning)
+        self.assertTrue(all(r["context"]==[0,16] for r in before.values()))
+        count=0
+        for i in range(1,13):
+            after=self.gates(self.access(DAY + STEP*i))
+            for key,r in after.items():
+                if before[key]["state"]==r["state"]=="slow":
+                    count+=1
+                    self.assertLessEqual(abs(before[key]["delay_s"]-r["delay_s"]),120)
+            before=after
+        self.assertGreater(count,0)
+        weekend=self.gates(self.access(DAY + STEP*12,"clock",{"day":5,"slot":16}))
+        self.assertLess(weekend[key]["load_pct"],before[key]["load_pct"])
+        self.assertEqual(weekend[key]["context"],[5,16])
 
 
 if __name__ == "__main__":

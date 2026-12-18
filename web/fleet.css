@@ -58,3 +58,5 @@ nav .on{background:#d5ed9a;color:#19352c;border-radius:6px}
 .gateAction{display:block;width:100%;margin-top:10px;background:#126953;color:white}
 .darb-pin:focus-visible{outline:3px solid #165799;border-radius:50%}
 .leaflet-popup-content [dir=rtl]{font:14px/1.8 Tahoma,Arial,sans-serif;min-width:190px}
+
+.gateRefresh{flex-basis:100%;color:#526675}.gateRow .gateStatus{font-variant-numeric:tabular-nums;white-space:nowrap}

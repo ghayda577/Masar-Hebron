@@ -15,7 +15,12 @@ function darbMarker(feature, onEdit){
   const info=document.createElement('div');
   info.dir='rtl';
   const confidence={high:'عالية',medium:'متوسطة'};
-  const rows=[title,'الخليل · '+p.source,'الحالة · '+status];
+  const rows=[title,'الخليل · '+p.source,'الحالة · '+(p.displayState||status)];
+  if(p.status==='congested'&&Number.isFinite(p.previous_delay_s)){
+    const change=p.delay_s-p.previous_delay_s;
+    const amount=Math.abs(change).toLocaleString('ar-PS');
+    rows.push(change===0?'التأخير ثابت':(change>0?'زاد التأخير ':'انخفض التأخير ')+amount+' ثانية عن الفترة السابقة');
+  }
   if(p.confidence)rows.push('ثقة الموقع حسب درب · '+confidence[p.confidence]);
   for(const [index,row] of rows.entries()){
     const el=document.createElement(index?'div':'strong');
@@ -25,11 +30,14 @@ function darbMarker(feature, onEdit){
   if(onEdit){
     const stamp=document.createElement('small');
     stamp.textContent='حالة تجريبية · '+p.updated;
+    const next=document.createElement('small');
+    next.style.display='block';
+    next.textContent=p.refreshText||'';
     const action=document.createElement('button');
     action.className='gateAction';
     action.textContent='تعديل الحالة';
     action.onclick=onEdit;
-    info.append(stamp,action);
+    info.append(stamp,next,action);
   }
   return L.marker(L.GeoJSON.coordsToLatLng(feature.geometry.coordinates),{icon,title,alt:title}).bindPopup(info);
 }

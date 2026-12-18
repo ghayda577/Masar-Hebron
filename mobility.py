@@ -218,7 +218,6 @@ def access(db, action=None, body=None):
                   if r.get("scope")!="point" and r["name"] not in ("نقطة السرو","نقطة الزيتون","نقطة الياسمين")}
         state["reports"]={**checkpoint_reports(),**retained}
     now=checkpoint_now()
-    touched,changed,events=checkpoints.refresh(state["reports"],now)
     if action == "emergency":
         point = body.get("point")
         if not isinstance(point,list) or len(point)!=2 or any(type(x) not in (float,int) or not math.isfinite(x) for x in point):
@@ -242,15 +241,19 @@ def access(db, action=None, body=None):
     if action=="report":
         report=bus.ask("sector","T2","road.review",body)
         if report.get("scope")=="checkpoint":
-            report.update(checkpoints.manual(now))
+            delay=body.get("delay_s",240) if report["state"]=="slow" else 0
+            if report["state"]=="slow" and (type(delay) is not int or not 240<=delay<=1200):
+                raise ValueError("اختر تأخيرًا بين ٤ و٢٠ دقيقة.")
+            report.update(checkpoints.manual(now,delay),context=[clock["day"],clock["slot"]])
         state["reports"][report["id"]]=report
+    inputs=bus.ask("T5","T4","road.inputs",dict(now=now))
+    touched,changed,events=inputs.pop("refresh")
     migrate=state.get("agent_model")!=3
     if action or migrate or expired or changed:
         state["updated"]=moment().isoformat()
         state["revision"]+=1
         state["agent_model"]=3
     bus.revision=state["revision"]
-    inputs=bus.ask("T5","T4","road.inputs",{})
     if action or migrate or expired or changed:
         changes=list(expired)+events
         if action=="report":

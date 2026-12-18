@@ -33,6 +33,9 @@ class Monitor:
 
 class Roads:
     def handle(self,bus,kind,payload):
+        if kind=="checkpoint.refresh":
+            import checkpoints
+            return checkpoints.refresh(bus.roads,payload["now"],bus.clock,payload["load"])
         if kind=="road.snapshot":
             return bus.roads
         if kind=="road.expire":
@@ -104,8 +107,14 @@ class Optimizer:
     def handle(self,bus,kind,request):
         if kind=="road.inputs":
             observations=bus.ask("T4","T1","traffic.observed",{})
-            approved=bus.ask("T4","T2","road.snapshot",{})
             forecast=bus.ask("T4","T3","traffic.forecast",observations)
+            # Use the same observed and predicted demand as the street layer.
+            available=[r["percent"] for r in observations.values() if not r["missing"]]
+            predicted=[r["percent"] for r in forecast.values()]
+            demand=available+predicted
+            load=sum(demand)/(100*len(demand)) if demand else .45
+            refresh=bus.ask("T4","T2","checkpoint.refresh",dict(now=request["now"],load=load))
+            approved=bus.ask("T4","T2","road.snapshot",{})
             effective={road:dict(r) for road,r in approved.items() if r.get("scope")!="checkpoint"}
             for gate in approved.values():
                 if gate.get("scope")=="checkpoint":
@@ -117,7 +126,7 @@ class Optimizer:
                 if observations[road]["traffic"] is not None:
                     data.setdefault("traffic",observations[road]["traffic"])
                 data.update(forecast=entry["forecast"],forecast_expired=False)
-            return dict(effective=effective,observed=observations,forecast=forecast)
+            return dict(effective=effective,observed=observations,forecast=forecast,refresh=refresh)
         import fleet
         import mobility as m
         sector=request["sector"]
@@ -207,7 +216,7 @@ class Network:
             topic={"closed":"transportation.road.closed","open":"transportation.road.reopened",
                    "slow":"transportation.road.updated"}[r["state"]]
             for sector in ("healthcare","water","emergency","waste","agriculture"):
-                self.ask("T2",sector,topic,dict(segment_id=r["id"],state=r["state"],
+                self.ask("T2",sector,topic,dict(segment_id=r["id"],state=r["state"],delay_s=r.get("delay_s",0),
                     approval_ref=r["approval_ref"],road_state_version=self.revision,recipient=sector))
         for road,reading in inputs["observed"].items():
             self.ask("T1","waste","transportation.traffic.updated",dict(segment_id=road,recipient="waste",
