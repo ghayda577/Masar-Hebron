@@ -2,6 +2,7 @@
 import argparse
 import json
 import sqlite3
+import checkpoints
 import mobility
 import fleet
 from contextlib import closing
@@ -60,7 +61,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/fleet", "/roads", "/inbox", "/dispatch", "/agents"):
             self.path = "/index.html"
             return super().do_GET()
-        if path in ("/api/mobility", "/api/healthcare/inbox"):
+        if path in ("/api/mobility", "/api/healthcare/inbox", "/api/checkpoints"):
             with closing(connect()) as db, db:
                 view = mobility.access(db)
                 if path == "/api/healthcare/inbox":
@@ -73,6 +74,8 @@ class Handler(SimpleHTTPRequestHandler):
                             eta_seconds=latest["eta"],received_at=latest["updated"],fleet_version=latest["version"],
                             status={"done":"completed","ready":"route_ready","blocked":"no_route"}[latest["status"]],
                             reason=latest["reason"])
+            if path == "/api/checkpoints":
+                return self.reply([checkpoints.public(r) for r in view["reports"] if r.get("scope")=="checkpoint"])
             return self.reply(view if path == "/api/mobility" else view["healthcare"])
         if path == "/api/catalog":
             return self.reply(CATALOG)

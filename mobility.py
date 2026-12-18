@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import agents
+import checkpoints
 import heapq
 import json
 import math
@@ -164,6 +165,10 @@ def moment():
     return datetime.now(timezone.utc).replace(microsecond=0)
 
 
+def checkpoint_now():
+    return datetime.now(timezone.utc)
+
+
 def checkpoint_reports():
     features=json.loads((Path(__file__).parent/"web/Darb-Hebron/hebron.geojson").read_bytes())["features"]
     bindings=json.loads((Path(__file__).parent/"data/checkpoint_edges.json").read_bytes())
@@ -212,6 +217,8 @@ def access(db, action=None, body=None):
         retained={key:r for key,r in state["reports"].items()
                   if r.get("scope")!="point" and r["name"] not in ("نقطة السرو","نقطة الزيتون","نقطة الياسمين")}
         state["reports"]={**checkpoint_reports(),**retained}
+    now=checkpoint_now()
+    touched,changed,events=checkpoints.refresh(state["reports"],now)
     if action == "emergency":
         point = body.get("point")
         if not isinstance(point,list) or len(point)!=2 or any(type(x) not in (float,int) or not math.isfinite(x) for x in point):
@@ -234,16 +241,18 @@ def access(db, action=None, body=None):
         state["reports"][report["id"]]=report
     if action=="report":
         report=bus.ask("sector","T2","road.review",body)
+        if report.get("scope")=="checkpoint":
+            report.update(checkpoints.manual(now))
         state["reports"][report["id"]]=report
     migrate=state.get("agent_model")!=3
-    if action or migrate or expired:
+    if action or migrate or expired or changed:
         state["updated"]=moment().isoformat()
         state["revision"]+=1
         state["agent_model"]=3
     bus.revision=state["revision"]
     inputs=bus.ask("T5","T4","road.inputs",{})
-    if action or migrate or expired:
-        changes=list(expired)
+    if action or migrate or expired or changed:
+        changes=list(expired)+events
         if action=="report":
             changes.append(state["reports"][str(body["id"])])
         bus.publish_inputs(inputs,changes)
@@ -255,7 +264,7 @@ def access(db, action=None, body=None):
                         wires={k:"transportation."+v for k,v in agents.WIRES.items()})
     view["routing_reports"]=inputs["effective"]
     db.execute("CREATE TABLE IF NOT EXISTS healthcare_inbox (revision INTEGER PRIMARY KEY, message TEXT NOT NULL)")
-    if action or migrate or not row or expired:
+    if action or migrate or not row or expired or touched or changed:
         db.execute("INSERT OR REPLACE INTO mobility VALUES (1,?)",(json.dumps(state),))
     receipt = view["healthcare"]
     receipt.update(simulated=True, baseline=view["baseline"], baseline_closed=view["baseline_closed"],
